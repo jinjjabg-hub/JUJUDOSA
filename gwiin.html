@@ -227,6 +227,12 @@ function calcRelation(ownerSaju,guestSaju){
 
 /* ===== 공용 유틸 ===== */
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function entryIdFor(name,bdate,cal){
+ try{
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(MAP_ID+'|'+name+'|'+bdate.replace(/\D/g,'')+'|'+cal));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,40);
+ }catch(e){return null;} // 암호화 기능이 없는 옛 브라우저 → 자동 ID
+}
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');
  setTimeout(()=>t.classList.remove('on'),1800);}
 function parseBirth(dateStr,cal,leap){
@@ -305,24 +311,19 @@ async function submitGuest(){
  if(p.err){err.textContent=p.err;err.style.display='block';return;}
 
  const entriesCol=db.collection('users').doc(MAP_UID).collection('gwiinMaps').doc(MAP_ID).collection('entries');
-
- // 같은 이름+생일로 이미 참여했는지 확인 (중복 방지)
- try{
-  const dup=await entriesCol.where('name','==',name).where('bdate','==',dateStr).where('calType','==',cal).limit(1).get();
-  if(!dup.empty){
-   const d=dup.docs[0].data();
-   drawGuestResult({relKey:d.relKey,relName:d.relName,emoji:REL[d.relKey]?REL[d.relKey].emoji:'',
-    score:d.score,element:d.element,desc:d.desc||''},name);
-   return;
-  }
- }catch(e){console.error('중복 확인 실패',e);}
-
  const rel=calcRelation(ownerSaju,p.saju);
+
+ // 같은 이름+생일은 항상 같은 문서 ID → 두 번 참여해도 한 줄만 남는다.
+ // (참여자는 다른 사람의 명단·생일을 읽을 수 없으므로, 조회 대신 "이미 있으면 저장 거절"로 중복을 막는다)
  try{
-  await entriesCol.add({name,bdate:dateStr,calType:cal,
-   relKey:rel.relKey,relName:rel.relName,score:rel.score,element:rel.element,desc:rel.desc,
+  const id=await entryIdFor(name,dateStr,cal);
+  const ref=id?entriesCol.doc(id):entriesCol.doc();
+  await ref.set({name,bdate:dateStr,calType:cal,
+   relKey:rel.relKey,relName:rel.relName,score:rel.score,element:rel.element,
    createdAt:firebase.firestore.FieldValue.serverTimestamp()});
- }catch(e){console.error('참여 저장 실패',e);}
+ }catch(e){
+  if(e&&e.code!=='permission-denied')console.error('참여 저장 실패',e); // permission-denied = 이미 참여한 사람
+ }
  track('gwiin_guest_join',{rel:rel.relKey});
  drawGuestResult(rel,name);
 }
@@ -332,9 +333,9 @@ function drawGuestResult(rel,myName){
   <div class="card">
    <div class="hero">
     <div class="who">${esc(myName)}님은 ${owner}님에게</div>
-    <div class="label">${rel.emoji} ${rel.relName}</div>
-    <div class="score">케미 ${rel.score}점</div>
-    <div class="line">${rel.desc}</div>
+    <div class="label">${rel.emoji} ${esc(rel.relName)}</div>
+    <div class="score">케미 ${Number(rel.score)||0}점</div>
+    <div class="line">${esc(rel.desc)}</div>
    </div>
    <details style="margin-top:14px">
     <summary>이 결과는 어떻게 나온 건가요?</summary>
@@ -477,16 +478,18 @@ async function drawOwnerMap(mapId,data){
  entries.forEach(e=>{if(counts[e.relKey]!==undefined)counts[e.relKey]++;});
  const shareUrl=`${location.origin}${location.pathname}?u=${currentUser.uid}&m=${mapId}`;
  currentOwnerMap={mapId,data,shareUrl};
- const rows=entries.length?entries.map(e=>`
+ const rows=entries.length?entries.map(e=>{
+  const el=[0,1,2,3,4].includes(e.element)?e.element:0;
+  return `
   <div class="prow">
-   <div class="pdot el-${e.element}">${EK[e.element]}</div>
+   <div class="pdot el-${el}">${EK[el]}</div>
    <div>
     <div class="pname">${esc(e.name)}</div>
     <div class="prel">${REL[e.relKey]?REL[e.relKey].emoji:''} ${esc(e.relName)}</div>
    </div>
-   <div class="pscore">${e.score}점</div>
-   <button class="pdel" aria-label="${esc(e.name)} 삭제" onclick="deleteEntry('${e.id}')">✕</button>
-  </div>`).join(''):
+   <div class="pscore">${Number(e.score)||0}점</div>
+   <button class="pdel" aria-label="${esc(e.name)} 삭제" data-id="${esc(e.id)}" onclick="deleteEntry(this.dataset.id)">✕</button>
+  </div>`;}).join(''):
   `<div class="empty">아직 아무도 안 왔어요.<br>아래 링크를 친구에게 보내보세요.</div>`;
 
  app.innerHTML=`
