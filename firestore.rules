@@ -47,34 +47,38 @@ service cloud.firestore {
 
     // ===== 귀인지도 =====
     match /users/{userId}/gwiinMaps/{mapId} {
-      // 지도 자체: 읽기는 누구나(공유 링크용), 쓰기는 지도 주인만
-      allow read: if true;
-      allow create, update, delete: if request.auth != null && request.auth.uid == userId;
+      // 지도 자체: 공유 링크로 "지도 1개 조회(get)"만 누구나 가능. 목록 조회(list)와 쓰기는 지도 주인만.
+      // 지도 문서에는 생년월일 대신 관계 판정에 필요한 글자 정보(rel)만 둔다. (예전 지도는 주인이 열 때 자동 변환)
+      allow get: if true;
+      allow list, create, update, delete: if request.auth != null && request.auth.uid == userId;
 
-      // 참여자: 로그인 없이 추가만 가능. 수정 불가, 삭제는 지도 주인만.
+      // 참여자: 로그인 없이 "추가"만 가능. 읽기(목록 포함)·삭제는 지도 주인만, 수정은 아무도 불가.
+      // 문서 ID는 앱이 만드는 32자리 16진수만 허용 → 같은 사람의 중복 참여를 막고, ID에 코드를 심는 공격을 차단한다.
+      // 허용한 필드만, 정해진 길이·값만 저장 → 스팸·대용량 쓰기를 막는다.
       match /entries/{entryId} {
-        allow read: if true;
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow update: if false;
 
-        allow create: if
-          request.resource.data.keys().hasAll(['name','bdate','calType','relKey','relName','score','element','createdAt'])
+        allow create: if entryId.matches('^[a-f0-9]{32}$')
+          && request.resource.data.keys().hasOnly(['name','bdate','calType','relKey','relName','score','element','desc','createdAt'])
+          && request.resource.data.keys().hasAll(['name','bdate','calType','relKey','relName','score','element','createdAt'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 12
           && request.resource.data.bdate is string
-          && request.resource.data.bdate.size() <= 12
+          && request.resource.data.bdate.size() <= 10
           && request.resource.data.calType in ['solar','lunar']
           && request.resource.data.relKey in ['gwiin','chaejjik','jjakkung','naesaram','jorak']
-          && request.resource.data.relName is string
+          && request.resource.data.relName in ['귀인','채찍','짝꿍','내사람','조력']
+          && (!('desc' in request.resource.data) || (request.resource.data.desc is string && request.resource.data.desc.size() <= 120))
           && request.resource.data.score is int
           && request.resource.data.score >= 0
           && request.resource.data.score <= 100
           && request.resource.data.element is int
           && request.resource.data.element >= 0
           && request.resource.data.element <= 4
+          && request.resource.data.createdAt == request.time
           && exists(/databases/$(database)/documents/users/$(userId)/gwiinMaps/$(mapId));
-
-        allow update: if false;
-        allow delete: if request.auth != null && request.auth.uid == userId;
       }
     }
   }
