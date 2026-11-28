@@ -1387,7 +1387,7 @@ function handleCardPayReturn(){
  const q=new URLSearchParams(location.search);
  if(q.get('pay')!=='portone')return;
  _cardPayReturnDone=true;
- history.replaceState(null,'',location.pathname);
+ window.history.replaceState(null,'',location.pathname);
  renderPlanList();
  document.getElementById('subscribeModal').style.display='flex';
  finishCardPay(q.get('paymentId'),q.get('code'),q.get('message'),q.get('pgCode'));
@@ -1597,18 +1597,24 @@ auth.onAuthStateChanged(u=>{
  }
 });
 let savedProfiles=[];
+// 저장한(또는 이미 있던 같은 사주) 프로필 ID를 돌려준다 → 첫 풀이를 그 프로필에 저장하기 위해 필요
 async function saveProfile(label,bd,bt,g,region,mbti,cal,leap){
- if(!currentUser)return;
+ if(!currentUser)return null;
  try{
   const col=db.collection('users').doc(currentUser.uid).collection('profiles');
-  const existing=await col.limit(1).get();
+  const existing=await col.get();
+  const same=existing.docs.find(d=>{const x=d.data();
+   return x.bdate===bd&&(x.btime||'')===(bt||'')&&(x.calType||'solar')===(cal||'solar')&&x.gender===g;});
+  if(same){if(!savedProfiles.some(x=>x.id===same.id))savedProfiles.unshift({id:same.id,...same.data()});loadProfiles();return same.id;} // 같은 사주를 다시 입력한 경우: 새로 만들지 않고 기존 프로필(이미 받은 풀이 포함)을 쓴다
   const isFirst=existing.empty;
-  await col.add({label,bdate:bd,btime:bt,gender:g,region,mbti:mbti||'',
+  const ref=await col.add({label,bdate:bd,btime:bt,gender:g,region,mbti:mbti||'',
    calType:cal||'solar',isLeap:!!leap,isSelf:isFirst,
    savedAt:firebase.firestore.FieldValue.serverTimestamp()});
   track('profile_save',{first:isFirst});
+  savedProfiles.unshift({id:ref.id,label,bdate:bd,btime:bt,gender:g,region,mbti:mbti||'',calType:cal||'solar',isLeap:!!leap,isSelf:isFirst});
   loadProfiles();
- }catch(e){console.error('프로필 저장 실패',e);}
+  return ref.id;
+ }catch(e){console.error('프로필 저장 실패',e);return null;}
 }
 async function loadProfiles(){
  if(!currentUser)return;
@@ -2104,17 +2110,26 @@ function submitMbtiQuiz(){
 }
 
 /* ===================== 사주 상담 시작 (mode S) ===================== */
-function submitSolo(){
+let soloSubmitting=false;
+async function submitSolo(){
+ if(soloSubmitting)return;
  const err=document.getElementById('err');err.style.display='none';
  const A=parsePerson('bdate','btime','timeUnknown','region',gender,'',calType,'isLeap');
  if(A.err){err.textContent=A.err;err.style.display='block';return;}
  const mbtiVal=document.getElementById('mbti').value;
+ let profileId=null,label='고객';
  if(currentUser){
-  const bdVal=document.getElementById('bdate').value;
-  const labelVal=bdVal+(calType==='lunar'?' (음)':'');
-  saveProfile(labelVal,bdVal,document.getElementById('btime').value,gender,document.getElementById('region').value,mbtiVal,calType,document.getElementById('isLeap').checked);
+  soloSubmitting=true;
+  try{
+   const bdVal=document.getElementById('bdate').value;
+   label=bdVal+(calType==='lunar'?' (음)':'');
+   // 프로필을 먼저 저장하고 그 ID로 풀이를 시작해야, 첫 풀이와 이어지는 상담이 프로필에 남는다
+   profileId=await saveProfile(label,bdVal,document.getElementById('btime').value,gender,document.getElementById('region').value,mbtiVal,calType,document.getElementById('isLeap').checked);
+  }finally{soloSubmitting=false;}
+  const sp=profileId&&savedProfiles.find(x=>x.id===profileId);
+  if(sp){startFromProfile(sp,'general');return;} // 이미 받은 풀이가 있으면 차감 없이 다시 보여준다
  }
- renderSoloResult(A,mbtiVal,gender==='M'?'남':'여','고객','general',null);
+ renderSoloResult(A,mbtiVal,gender==='M'?'남':'여',label,'general',profileId);
 }
 function startFromProfile(p,personaId){
  fillFromProfile(p);
@@ -2646,7 +2661,7 @@ async function togglePush(){
 async function pushCleanup(){ // 계정 삭제 시 이 기기의 구독 해지
  try{const cur=await pushSub();if(cur){await pushCall('unsubscribe',cur.endpoint).catch(()=>{});await cur.unsubscribe();}}catch(e){}
 }
-try{if(new URLSearchParams(location.search).get('from')==='push'){track('push_open');history.replaceState(null,'',location.pathname);}}catch(e){}
+try{if(new URLSearchParams(location.search).get('from')==='push'){track('push_open');window.history.replaceState(null,'',location.pathname);}}catch(e){}
 window.addEventListener('load',()=>{setTimeout(refreshBell,1500);});
 
 async function aiError(res){ // 서버 오류 응답 → code 가 붙은 Error

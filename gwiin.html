@@ -198,16 +198,8 @@ const REL={
   desc:e=>`${EK[e.me]}이 ${EK[e.other]}을 다뤄요 — 내가 방향을 잡으면 잘 따라와주는 사이예요.`},
 };
 const REL_ORDER=['gwiin','chaejjik','jjakkung','naesaram','jorak'];
-/* 지도 주인의 "관계 판정용 정보": 일간 오행(e) + 연지·월지·일지(b).
-   지도 문서에는 생년월일 대신 이것만 저장한다 → 링크를 받은 사람이 주인의 생년월일을 그대로 보지 못하게. */
-function relKeyOf(saju){const P=saju.pillars;return{e:SE[P[2].stem],b:[P[0].branch,P[1].branch,P[2].branch]};}
-function ownerKeyFromMap(d){
- const k=d&&d.rel;
- if(k&&Number.isInteger(k.e)&&k.e>=0&&k.e<=4&&Array.isArray(k.b)&&k.b.length===3&&k.b.every(x=>Number.isInteger(x)&&x>=0&&x<=11))return k;
- if(d&&d.bdate){const p=parseBirth(d.bdate,d.calType,d.isLeap);return p.err?null:relKeyOf(p.saju);} // 예전 지도(생년월일 저장)
- return null;
-}
-function relOf(me,other){ // me·other: 일간 오행 번호(0목 1화 2토 3금 4수)
+function relOf(meStem,otherStem){
+ const me=SE[meStem],other=SE[otherStem];
  if(me===other)return 'jjakkung';
  if((other+1)%5===me)return 'gwiin';      // 상대가 나를 생함
  if((me+1)%5===other)return 'naesaram';   // 내가 상대를 생함
@@ -215,29 +207,35 @@ function relOf(me,other){ // me·other: 일간 오행 번호(0목 1화 2토 3금
  return 'jorak';                          // 내가 상대를 극함
 }
 /* 3주 지지 가감점: 삼합 +4, 육합 +3, 같은 글자 +2, 충 -5, 나머지 0 */
-function branchBonus(myB,otP){
+function branchBonus(myP,otP){
  let s=0;
  for(let i=0;i<3;i++){
-  const r=branchRel(myB[i],otP[i].branch);
+  const r=branchRel(myP[i].branch,otP[i].branch);
   if(r==='samhap')s+=4;else if(r==='yukhap')s+=3;
   else if(r==='same')s+=2;else if(r==='chung')s-=5;
  }
  return s;
 }
-function calcRelation(ownerKey,guestSaju){
- const otD=guestSaju.pillars[2],otEl=SE[otD.stem];
- const key=relOf(ownerKey.e,otEl);
+function calcRelation(ownerSaju,guestSaju){
+ const myD=ownerSaju.pillars[2],otD=guestSaju.pillars[2];
+ const key=relOf(myD.stem,otD.stem);
  const r=REL[key];
- const bonus=branchBonus(ownerKey.b,guestSaju.pillars);
+ const bonus=branchBonus(ownerSaju.pillars,guestSaju.pillars);
  let score=r.base+bonus;
  if(score>99)score=99;if(score<40)score=40;
  return{relKey:key,relName:r.name,emoji:r.emoji,score,
-  element:otEl,
-  desc:r.desc({me:ownerKey.e,other:otEl})};
+  element:SE[otD.stem],
+  desc:r.desc({me:SE[myD.stem],other:SE[otD.stem]})};
 }
 
 /* ===== 공용 유틸 ===== */
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function entryIdFor(name,bdate,cal){
+ try{
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(MAP_ID+'|'+name+'|'+bdate.replace(/\D/g,'')+'|'+cal));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,40);
+ }catch(e){return null;} // 암호화 기능이 없는 옛 브라우저 → 자동 ID
+}
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');
  setTimeout(()=>t.classList.remove('on'),1800);}
 function parseBirth(dateStr,cal,leap){
@@ -273,7 +271,7 @@ function route(){
 }
 
 /* ===== 참여자 화면 (로그인 불필요) ===== */
-let ownerData=null,ownerKey=null;
+let ownerData=null,ownerSaju=null;
 async function renderGuestView(){
  const app=document.getElementById('app');
  app.innerHTML='<div class="loading">지도를 불러오는 중…</div>';
@@ -281,8 +279,9 @@ async function renderGuestView(){
   const snap=await db.collection('users').doc(MAP_UID).collection('gwiinMaps').doc(MAP_ID).get();
   if(!snap.exists){app.innerHTML='<div class="card"><h2>지도를 찾을 수 없어요</h2><div class="sub">링크가 만료되었거나 삭제된 지도예요.</div><button class="go" onclick="location.href=\'./gwiin.html\'">내 귀인지도 만들기</button></div>';return;}
   ownerData=snap.data();
-  ownerKey=ownerKeyFromMap(ownerData);
-  if(!ownerKey){app.innerHTML='<div class="card"><h2>지도 정보에 문제가 있어요</h2></div>';return;}
+  const p=parseBirth(ownerData.bdate,ownerData.calType,ownerData.isLeap);
+  if(p.err){app.innerHTML='<div class="card"><h2>지도 정보에 문제가 있어요</h2></div>';return;}
+  ownerSaju=p.saju;
   drawGuestForm();
  }catch(e){
   console.error(e);
@@ -310,16 +309,8 @@ function drawGuestForm(){
   </div>`;
  autoFmtDate(document.getElementById('gDate'));
 }
-/* 참여 문서 ID: 지도·이름·생년월일·양음력으로 만든 32자리 16진수.
-   같은 사람이 다시 참여하면 같은 ID가 나와 보안 규칙이 덮어쓰기를 막는다(중복 방지).
-   참여자 목록은 지도 주인만 읽을 수 있으므로, 예전처럼 목록을 조회해 중복을 확인하지 않는다. */
-async function entryIdFor(mapId,name,dateStr,cal){
- const data=new TextEncoder().encode([mapId,name,String(dateStr).replace(/\D/g,''),cal].join('|'));
- const h=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
- return Array.from(h.slice(0,16),b=>b.toString(16).padStart(2,'0')).join('');
-}
 async function submitGuest(){
- const name=document.getElementById('gName').value.trim().normalize('NFC');
+ const name=document.getElementById('gName').value.trim();
  const dateStr=document.getElementById('gDate').value;
  const cal=document.getElementById('gCal').value;
  const err=document.getElementById('gErr');
@@ -330,16 +321,20 @@ async function submitGuest(){
  if(!document.getElementById('gAgree').checked){err.textContent='정보 저장에 동의해 주세요.';err.style.display='block';return;}
 
  const btn=document.getElementById('gSubmit');btn.disabled=true;
- const rel=calcRelation(ownerKey,p.saju);
+ const entriesCol=db.collection('users').doc(MAP_UID).collection('gwiinMaps').doc(MAP_ID).collection('entries');
+ const rel=calcRelation(ownerSaju,p.saju);
  let saved=true;
+
+ // 같은 이름+생일은 항상 같은 문서 ID → 두 번 참여해도 한 줄만 남는다.
+ // (참여자는 다른 사람의 명단·생일을 읽을 수 없으므로, 조회 대신 "이미 있으면 저장 거절"로 중복을 막는다)
  try{
-  const id=await entryIdFor(MAP_ID,name,dateStr,cal);
-  await db.collection('users').doc(MAP_UID).collection('gwiinMaps').doc(MAP_ID).collection('entries').doc(id)
-   .set({name,bdate:dateStr,calType:cal,
-    relKey:rel.relKey,relName:rel.relName,score:rel.score,element:rel.element,desc:rel.desc,
-    createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  const id=await entryIdFor(name,dateStr,cal);
+  const ref=id?entriesCol.doc(id):entriesCol.doc();
+  await ref.set({name,bdate:dateStr,calType:cal,
+   relKey:rel.relKey,relName:rel.relName,score:rel.score,element:rel.element,
+   createdAt:firebase.firestore.FieldValue.serverTimestamp()});
  }catch(e){
-  // 이미 참여한 사람(같은 이름·생년월일)은 규칙이 덮어쓰기를 막는다(permission-denied) → 결과만 다시 보여준다
+  // permission-denied = 이미 참여한 사람 → 결과만 다시 보여준다. 그 밖의 실패(네트워크 등)는 화면에 알린다.
   if(!(e&&e.code==='permission-denied')){saved=false;console.error('참여 저장 실패',e);}
  }
  btn.disabled=false;
@@ -352,8 +347,8 @@ function drawGuestResult(rel,myName,saved){
   <div class="card">
    <div class="hero">
     <div class="who">${esc(myName)}님은 ${owner}님에게</div>
-    <div class="label">${esc(rel.emoji)} ${esc(rel.relName)}</div>
-    <div class="score">케미 ${esc(rel.score)}점</div>
+    <div class="label">${rel.emoji} ${esc(rel.relName)}</div>
+    <div class="score">케미 ${Number(rel.score)||0}점</div>
     <div class="line">${esc(rel.desc)}</div>
     ${saved===false?'<div class="hint" style="color:var(--fire)">지도에 기록하지 못했어요. 잠시 후 다시 시도해 주세요.</div>':''}
    </div>
@@ -409,19 +404,8 @@ async function renderOwnerView(){
   const snap=await col.limit(1).get();
   if(snap.empty){drawOwnerForm();return;}
   const doc=snap.docs[0];
-  const data=doc.data();
-  migrateMapPrivacy(doc.ref,data);
-  drawOwnerMap(doc.id,data);
+  drawOwnerMap(doc.id,doc.data());
  }catch(e){console.error(e);app.innerHTML='<div class="card"><h2>불러오지 못했어요</h2></div>';}
-}
-/* 예전 지도는 공개 문서에 주인 생년월일(bdate)을 저장했다 → 주인이 열 때 관계 판정용 글자(rel)로 바꾸고 생년월일은 지운다 */
-function migrateMapPrivacy(ref,data){
- if(!data||!data.bdate)return;
- const key=ownerKeyFromMap(data);if(!key)return;
- const FV=firebase.firestore.FieldValue;
- ref.update({rel:key,bdate:FV.delete(),calType:FV.delete(),isLeap:FV.delete()})
-  .then(()=>{delete data.bdate;delete data.calType;delete data.isLeap;data.rel=key;})
-  .catch(e=>console.warn('지도 정보 변환 실패(다음에 다시 시도)',e));
 }
 function drawOwnerView_LoggedOut(){
  document.getElementById('app').innerHTML=`
@@ -488,7 +472,7 @@ async function createMap(){
  if(p.err){err.textContent=p.err;err.style.display='block';return;}
  try{
   const ref=await db.collection('users').doc(currentUser.uid).collection('gwiinMaps')
-   .add({ownerName:name,rel:relKeyOf(p.saju), // 생년월일 대신 관계 판정용 글자만 저장
+   .add({ownerName:name,bdate:dateStr,calType:cal,isLeap:false,
     createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   track('gwiin_map_create');
   const snap=await ref.get();
@@ -508,23 +492,20 @@ async function drawOwnerMap(mapId,data){
  }catch(e){console.error(e);}
  entries.sort((a,b)=>(b.score||0)-(a.score||0));
  const counts={};REL_ORDER.forEach(k=>counts[k]=0);
- entries.forEach(e=>{if(REL_ORDER.includes(e.relKey))counts[e.relKey]++;});
- const shareUrl=`${location.origin}${location.pathname}?u=${encodeURIComponent(currentUser.uid)}&m=${encodeURIComponent(mapId)}`;
+ entries.forEach(e=>{if(counts[e.relKey]!==undefined)counts[e.relKey]++;});
+ const shareUrl=`${location.origin}${location.pathname}?u=${currentUser.uid}&m=${mapId}`;
  currentOwnerMap={mapId,data,shareUrl};
- // 참여자 데이터는 로그인하지 않은 사람이 만든 값이다 → 모든 값을 글자로만 출력하고, 화면 코드(onclick 등)에 끼워 넣지 않는다
  const rows=entries.length?entries.map(e=>{
   const el=[0,1,2,3,4].includes(e.element)?e.element:0;
-  const R=REL_ORDER.includes(e.relKey)?REL[e.relKey]:null;
-  const score=Number.isInteger(e.score)?e.score:0;
   return `
   <div class="prow">
    <div class="pdot el-${el}">${EK[el]}</div>
    <div>
     <div class="pname">${esc(e.name)}</div>
-    <div class="prel">${R?R.emoji:''} ${esc(e.relName)}</div>
+    <div class="prel">${REL[e.relKey]?REL[e.relKey].emoji:''} ${esc(e.relName)}</div>
    </div>
-   <div class="pscore">${score}점</div>
-   <button class="pdel" aria-label="${esc(e.name)} 삭제" data-id="${esc(e.id)}">✕</button>
+   <div class="pscore">${Number(e.score)||0}점</div>
+   <button class="pdel" aria-label="${esc(e.name)} 삭제" data-id="${esc(e.id)}" onclick="deleteEntry(this.dataset.id)">✕</button>
   </div>`;}).join(''):
   `<div class="empty">아직 아무도 안 왔어요.<br>아래 링크를 친구에게 보내보세요.</div>`;
 
@@ -543,7 +524,7 @@ async function drawOwnerMap(mapId,data){
    <h2>친구에게 공유하기</h2>
    <div class="sub">친구가 생일만 넣으면 나와 어떤 인연인지 이 지도에 떠요.</div>
    ${kakaoReady()?`<button class="go kakao" onclick="shareKakao()">카카오톡으로 보내기</button>`:''}
-   <button class="go${kakaoReady()?' line':''} js-share">🔗 링크 복사하기</button>
+   <button class="go${kakaoReady()?' line':''}" onclick="copyShare('${shareUrl}')">🔗 링크 복사하기</button>
   </div>
 
   <div class="card">
@@ -586,10 +567,8 @@ async function drawOwnerMap(mapId,data){
   </div>
 
   <div class="card">
-   <button class="go line js-share">🔗 링크 다시 복사하기</button>
+   <button class="go line" onclick="copyShare('${shareUrl}')">🔗 링크 다시 복사하기</button>
   </div>`;
- app.querySelectorAll('.pdel').forEach(b=>b.addEventListener('click',()=>deleteEntry(b.dataset.id)));
- app.querySelectorAll('.js-share').forEach(b=>b.addEventListener('click',()=>copyShare(shareUrl)));
  window.scrollTo(0,0);
 }
 /* ===== 카카오톡 공유 ===== */
