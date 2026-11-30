@@ -16,14 +16,15 @@
 <meta property="og:description" content="타고난 명식을 읽고, 지금 시기에 맞는 조언을 건네는 사주 상담. 주주도사와 이야기해보세요.">
 <meta property="og:image" content="https://jinjjabg-hub.github.io/JUJUDOSA/og-image.png">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
-<script src="./korean-lunar-calendar.min.js"></script>
-<script src="./plans.js"></script>
-<script src="./track.js"></script>
-<script src="https://cdn.portone.io/v2/browser-sdk.js"></script>
+<!-- 첫 화면 속도: 글꼴·스크립트가 화면 그리기를 막지 않게 한다. 연결은 미리 열어 둔다 -->
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js">
+<link rel="preload" as="script" href="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"></noscript>
+<script>/* 로그인했던 기기인지 미리 표시 → 로그인 안내를 기다리지 않고 바로 그린다 */try{if(!localStorage.getItem('jj_authed'))document.documentElement.classList.add('guest');}catch(e){document.documentElement.classList.add('guest');}</script>
 <style>
 :root{
   --bg:#F7F8FA; --card:#FFF; --text:#191F28; --sub:#8B95A1; --line:#E5E8EB;
@@ -80,6 +81,7 @@ h2.sec{font-size:13px;font-weight:700;color:var(--sub);margin:22px 0 8px;padding
 .profilepill{display:inline-flex;align-items:center;gap:6px;background:var(--card);
   border-radius:999px;padding:8px 14px;font-size:14px;font-weight:700;margin-bottom:12px;border:1px solid var(--line)}
 .profilepill select{border:none;background:none;font-weight:700;font-size:14px;color:var(--text);appearance:none}
+html:not(.guest) #loginBannerHome{display:none} /* 로그인했던 기기는 확인 전까지 안내를 숨김 */
 .loginbanner{background:#FEE500;border-radius:16px;padding:16px;margin-bottom:16px;display:flex;
   align-items:center;justify-content:space-between;gap:10px}
 .loginbanner .lb-text{font-size:13px;font-weight:700;color:#191600;line-height:1.5}
@@ -318,7 +320,7 @@ button.go:active{transform:scale(.98);opacity:.9}
 
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="brand"><img src="./logo.png" alt="주주도사" style="width:22px;height:22px;object-fit:contain">주주도사</div>
+    <div class="brand"><img src="./logo.webp" alt="주주도사" style="width:22px;height:22px;object-fit:contain">주주도사</div>
     <div class="top-actions">
       <button class="iconbtn" id="bellBtn" title="매일 아침 알림 받기" onclick="togglePush()">🔕</button>
       <button class="avatarbtn" id="avatarBtn" onclick="switchTab('settings')">주</button>
@@ -330,7 +332,7 @@ button.go:active{transform:scale(.98);opacity:.9}
 
   <!-- ===================== 홈 ===================== -->
   <section class="view active" id="view-home">
-    <div id="loginBannerHome" class="loginbanner" style="display:none">
+    <div id="loginBannerHome" class="loginbanner">
       <div class="lb-text">카카오로 로그인하면<br>사주를 저장하고 매일 확인할 수 있어요.<br><span style="font-weight:600;text-decoration:underline;cursor:pointer" onclick="openRegisterFresh()">로그인 없이 내 사주 먼저 보기 →</span></div>
       <button onclick="loginKakao()">카카오 로그인</button>
       <div style="font-size:12px;color:var(--sub);text-decoration:underline;cursor:pointer;margin-top:6px" onclick="switchTab('settings')">이메일로 로그인하기</div>
@@ -346,7 +348,7 @@ button.go:active{transform:scale(.98);opacity:.9}
     <h1 class="hl" id="homeGreeting">오늘은<br>어떤 에너지가 흐를까요?</h1>
 
     <div class="card" id="todayCardHome" style="display:none">
-      <div class="tf-title"><img class="icon-img tf-ico-img" src="./icon-star.png"><span>오늘의 운세</span></div>
+      <div class="tf-title"><img class="icon-img tf-ico-img" src="./icon-star.webp"><span>오늘의 운세</span></div>
       <div id="tfIljin" style="font-size:13.5px;line-height:1.65;font-weight:700;color:var(--primary);background:var(--primary-tint);border-radius:12px;padding:10px 12px;margin-bottom:10px;display:none"></div>
       <div id="tfBodyHome">불러오는 중…</div>
       <div class="tf-more" id="pushHint" style="display:none" onclick="togglePush()">🔔 매일 아침 8시에 알림 받기</div>
@@ -359,7 +361,7 @@ button.go:active{transform:scale(.98);opacity:.9}
           <div class="hb-title">귀인지도<span class="hb-badge">무료</span></div>
           <div class="hb-sub">생일만 있으면 무료 · 친구 불러 관계 지도 만들기</div>
         </div>
-        <span class="hb-ico"><img class="icon-img hb-ico-img" src="./icon-star.png"></span>
+        <span class="hb-ico"><img class="icon-img hb-ico-img" src="./icon-star.webp"></span>
       </button>
 
       <button class="hero-btn g-full" onclick="openNewYear()">
@@ -367,7 +369,7 @@ button.go:active{transform:scale(.98);opacity:.9}
           <div class="hb-title">2027 신년운세<span class="hb-badge">한 줄 총평 무료</span></div>
           <div class="hb-sub">내년 열두 달의 흐름을 달마다 짚어드립니다</div>
         </div>
-        <span class="hb-ico"><img class="icon-img hb-ico-img" src="./icon-fortune.png"></span>
+        <span class="hb-ico"><img class="icon-img hb-ico-img" src="./icon-fortune.webp"></span>
       </button>
 
       <button class="hero-btn g-full" onclick="openFortuneTab()">
@@ -375,39 +377,39 @@ button.go:active{transform:scale(.98);opacity:.9}
           <div class="hb-title">종합 사주 풀이<span class="hb-badge">NEW</span></div>
           <div class="hb-sub">주주도사 · 인생의 큰 흐름을 한눈에 확인하세요</div>
         </div>
-        <span class="hb-ico"><img class="icon-img hb-ico-img" src="./avatar.png"></span>
+        <span class="hb-ico"><img class="icon-img hb-ico-img" src="./avatar.webp"></span>
       </button>
 
       <h2 class="sec g-full" style="margin-top:6px">전문 도사님께 물어보기</h2>
       <div class="personarow g-full" id="personaRow">
         <div class="persona-item" onclick="openPersona('jaecheon')">
-          <div class="persona-avatar-wrap"><img src="./persona-jaecheon.png"><span class="persona-lock">🔒</span></div>
+          <div class="persona-avatar-wrap"><img src="./persona-jaecheon.webp"><span class="persona-lock">🔒</span></div>
           <div class="persona-name">재천도사</div><div class="persona-tag">재물운</div>
         </div>
         <div class="persona-item" onclick="openPersona('gwallok')">
-          <div class="persona-avatar-wrap"><img src="./persona-gwallok.png"><span class="persona-lock">🔒</span></div>
+          <div class="persona-avatar-wrap"><img src="./persona-gwallok.webp"><span class="persona-lock">🔒</span></div>
           <div class="persona-name">관록도사</div><div class="persona-tag">직업운</div>
         </div>
         <div class="persona-item" onclick="openPersona('wolha')">
-          <div class="persona-avatar-wrap"><img src="./persona-wolha.png"><span class="persona-lock">🔒</span></div>
+          <div class="persona-avatar-wrap"><img src="./persona-wolha.webp"><span class="persona-lock">🔒</span></div>
           <div class="persona-name">월하도사</div><div class="persona-tag">연애운</div>
         </div>
         <div class="persona-item" onclick="openPersona('seulha')">
-          <div class="persona-avatar-wrap"><img src="./persona-seulha.png"><span class="persona-lock">🔒</span></div>
+          <div class="persona-avatar-wrap"><img src="./persona-seulha.webp"><span class="persona-lock">🔒</span></div>
           <div class="persona-name">슬하도사</div><div class="persona-tag">자녀운</div>
         </div>
         <div class="persona-item" onclick="openPersona('dadok')">
-          <div class="persona-avatar-wrap"><img src="./persona-dadok.png"><span class="persona-lock">🔒</span></div>
+          <div class="persona-avatar-wrap"><img src="./persona-dadok.webp"><span class="persona-lock">🔒</span></div>
           <div class="persona-name">다독도사</div><div class="persona-tag">힘들 때는</div>
         </div>
         <div class="persona-item" onclick="openPersona('cheonmyeong')">
-          <div class="persona-avatar-wrap"><img src="./persona-cheonmyeong.png"><span class="persona-lock">🔒</span></div>
+          <div class="persona-avatar-wrap"><img src="./persona-cheonmyeong.webp"><span class="persona-lock">🔒</span></div>
           <div class="persona-name">천명도사</div><div class="persona-tag">대운 흐름</div>
         </div>
       </div>
 
       <button class="matchrow g-full" onclick="switchTab('match')">
-        <span class="mr-ico"><img class="icon-img mr-ico-img" src="./icon-match.png"></span>
+        <span class="mr-ico"><img class="icon-img mr-ico-img" src="./icon-match.webp"></span>
         <div>
           <div class="mr-title">궁합 보기</div>
           <div class="mr-sub">상대방과의 에너지를 맞춰보세요</div>
@@ -415,7 +417,7 @@ button.go:active{transform:scale(.98);opacity:.9}
       </button>
     </div>
 
-    <button class="newbtn" onclick="openRegisterFresh()"><img class="icon-img newbtn-ico" src="./icon-plusregister.png"> 새 사주 등록하기</button>
+    <button class="newbtn" onclick="openRegisterFresh()"><img class="icon-img newbtn-ico" src="./icon-plusregister.webp"> 새 사주 등록하기</button>
     <div class="setfoot" style="padding-bottom:96px">티엠링크(T.M Link) · 대표 송승훈 · 사업자등록번호 253-63-00948 · 통신판매업 신고 제2026-부산사상구-0340호<br>부산광역시 사상구 가야대로378번길 1 (주례동, 팍스타운) 1704호 · 010-5334-2544 · jinjjabg@gmail.com<br><a href="./pricing.html" style="color:inherit">요금제</a> · <a href="./refund.html" style="color:inherit">환불 정책</a> · <a href="./terms.html" style="color:inherit">이용약관</a> · <a href="./privacy.html" style="color:inherit">개인정보처리방침</a></div>
   </section>
 
@@ -424,7 +426,7 @@ button.go:active{transform:scale(.98);opacity:.9}
 
     <!-- 등록 폼 (mode S) -->
     <div class="card" id="setup">
-      <div class="reglogo"><img src="./logo.png" alt="주주도사" style="width:38px;height:38px;object-fit:contain"></div>
+      <div class="reglogo"><img src="./logo.webp" alt="주주도사" style="width:38px;height:38px;object-fit:contain"></div>
       <div class="regtitle">사주 정보 입력</div>
       <div class="regsub">정확한 사주 풀이를 위해<br>태어난 정보를 입력해 주세요.</div>
 
@@ -619,11 +621,11 @@ button.go:active{transform:scale(.98);opacity:.9}
       <h2 class="sec">프로필 및 운세 정보</h2>
       <div class="setgroup">
         <button class="setrow" onclick="openRegisterFresh()">
-          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-editprofile.png"></span><span class="sr-label">본인 사주 정보 수정</span></span>
+          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-editprofile.webp"></span><span class="sr-label">본인 사주 정보 수정</span></span>
           <span class="sr-chev">›</span>
         </button>
         <button class="setrow" onclick="openProfilesModal()">
-          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-profiles.png"></span><span class="sr-label">저장된 프로필 보기</span></span>
+          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-profiles.webp"></span><span class="sr-label">저장된 프로필 보기</span></span>
           <span class="sr-chev">›</span>
         </button>
       </div>
@@ -631,7 +633,7 @@ button.go:active{transform:scale(.98);opacity:.9}
       <h2 class="sec">요금제</h2>
       <div class="setgroup">
         <button class="setrow" onclick="openSubscribeModal()">
-          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-pricing.png"></span><span class="sr-label">이용권 신청 / 업그레이드</span></span>
+          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-pricing.webp"></span><span class="sr-label">이용권 신청 / 업그레이드</span></span>
           <span class="sr-chev">›</span>
         </button>
         <a class="setrow" href="./pricing.html" style="text-decoration:none;color:inherit">
@@ -643,21 +645,21 @@ button.go:active{transform:scale(.98);opacity:.9}
       <h2 class="sec">고객 지원</h2>
       <div class="setgroup">
         <a class="setrow" href="./terms.html" style="text-decoration:none;color:inherit">
-          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-terms.png"></span><span class="sr-label">서비스 이용약관</span></span>
+          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-terms.webp"></span><span class="sr-label">서비스 이용약관</span></span>
           <span class="sr-chev">↗</span>
         </a>
         <a class="setrow" href="./privacy.html" style="text-decoration:none;color:inherit">
-          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-privacy.png"></span><span class="sr-label">개인정보 처리방침</span></span>
+          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-privacy.webp"></span><span class="sr-label">개인정보 처리방침</span></span>
           <span class="sr-chev">↗</span>
         </a>
         <a class="setrow" href="./refund.html" style="text-decoration:none;color:inherit">
-          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-refund.png"></span><span class="sr-label">환불 및 결제 정책</span></span>
+          <span class="sr-left"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-refund.webp"></span><span class="sr-label">환불 및 결제 정책</span></span>
           <span class="sr-chev">↗</span>
         </a>
       </div>
 
       <button class="setrow" style="background:var(--card);border-radius:16px;justify-content:center" onclick="logout()">
-        <span class="sr-left" style="color:var(--sub)"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-logout.png"></span><span class="sr-label">로그아웃</span></span>
+        <span class="sr-left" style="color:var(--sub)"><span class="sr-ico"><img class="icon-img sr-ico-img" src="./icon-logout.webp"></span><span class="sr-label">로그아웃</span></span>
       </button>
 
       <button class="setrow" style="background:var(--card);border-radius:16px;justify-content:center;margin-top:10px" onclick="deleteAccount()">
@@ -675,10 +677,10 @@ button.go:active{transform:scale(.98);opacity:.9}
 
 <nav class="bottomnav">
   <div class="bottomnav-inner">
-    <button class="navitem on" data-tab="home" onclick="switchTab('home')"><img class="icon-img ni-ico-img" src="./icon-home.png"><span>홈</span></button>
-    <button class="navitem" data-tab="fortune" onclick="openFortuneTab()"><img class="icon-img ni-ico-img" src="./icon-fortune.png"><span>종합풀이</span></button>
-    <button class="navitem" data-tab="match" onclick="switchTab('match')"><img class="icon-img ni-ico-img" src="./icon-match.png"><span>궁합</span></button>
-    <button class="navitem" data-tab="settings" onclick="switchTab('settings')"><img class="icon-img ni-ico-img" src="./icon-settings.png"><span>설정</span></button>
+    <button class="navitem on" data-tab="home" onclick="switchTab('home')"><img class="icon-img ni-ico-img" src="./icon-home.webp"><span>홈</span></button>
+    <button class="navitem" data-tab="fortune" onclick="openFortuneTab()"><img class="icon-img ni-ico-img" src="./icon-fortune.webp"><span>종합풀이</span></button>
+    <button class="navitem" data-tab="match" onclick="switchTab('match')"><img class="icon-img ni-ico-img" src="./icon-match.webp"><span>궁합</span></button>
+    <button class="navitem" data-tab="settings" onclick="switchTab('settings')"><img class="icon-img ni-ico-img" src="./icon-settings.webp"><span>설정</span></button>
   </div>
 </nav>
 
@@ -739,7 +741,7 @@ button.go:active{transform:scale(.98);opacity:.9}
 
 <div class="modalbg" id="nyModal" style="display:none" onclick="if(event.target===this)closeNewYear()">
   <div class="teasercard">
-    <img class="teaser-avatar" src="./avatar.png" alt="주주도사">
+    <img class="teaser-avatar" src="./avatar.webp" alt="주주도사">
     <div class="teaser-name">2027 신년운세</div>
     <div class="teaser-tag">한 줄 총평 · 무료</div>
     <div style="font-size:14.5px;line-height:1.75;text-align:left;margin:14px 0 18px" id="nyLine"></div>
@@ -815,6 +817,13 @@ button.go:active{transform:scale(.98);opacity:.9}
   </div>
 </div>
 
+<!-- 화면을 먼저 그린 뒤 불러온다(예전엔 <head>에 있어서 다운로드가 끝날 때까지 화면이 비어 있었음). 순서 유지 필수 -->
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="./korean-lunar-calendar.min.js"></script>
+<script src="./plans.js"></script>
+<script src="./track.js"></script>
 <script>
 /* ===== Firebase 설정 ===== */
 const FIREBASE_CONFIG = {
@@ -1138,41 +1147,41 @@ let pendingCategoryPrompt=null;
 
 /* ===== 7 도사 페르소나 ===== */
 const PERSONAS={
- general:{name:'주주도사',avatar:'./avatar.png',tag:'종합',focus:null,free:true},
- [NY_ID]:{name:'주주도사',avatar:'./avatar.png',tag:NY_YEAR+' 신년운세',category:NY_YEAR+'년 운세',event:true,
+ general:{name:'주주도사',avatar:'./avatar.webp',tag:'종합',focus:null,free:true},
+ [NY_ID]:{name:'주주도사',avatar:'./avatar.webp',tag:NY_YEAR+' 신년운세',category:NY_YEAR+'년 운세',event:true,
   intro:NY_YEAR+'년 한 해의 날씨를 달마다 미리 짚어드립니다. 좋은 달에는 무엇을 벌이고, 흐린 달에는 무엇을 챙길지 봅니다.',
   tone:'말투는 평소 주주도사 그대로 정중하고 무게 있다. 좋은 달과 흐린 달을 가리지 않고 말하되, 흐린 달은 반드시 대처법과 함께 전한다.'},
- jaecheon:{name:'재천도사',avatar:'./persona-jaecheon.png',tag:'재물운',category:'재물운',icon:'./icon-wealth.png',
+ jaecheon:{name:'재천도사',avatar:'./persona-jaecheon.webp',tag:'재물운',category:'재물운',icon:'./icon-wealth.webp',
   intro:'돈 얘기는 돌려 말하지 않는, 냉정하고 실전적인 도사입니다. 사주는 두루 보되, 재물의 흐름만큼은 누구보다 깊게 파고듭니다.',
   tone:'말투는 냉정하고 실전적이다. 돈 얘기를 돌려 말하지 않는다. 위로보다 팩트와 판단을 먼저 준다. 문장이 짧고 단호하다.',
   focus:'일과 돈',
   focusNote:'이 섹션은 20~26문장으로 다른 섹션보다 훨씬 두텁게, 다음 순서로 짚는다. ① 정재·편재 중 어느 쪽이 강한지 진단하고, 정재형(안정적·꾸준함, 월급·임대료·저축형)인지 편재형(변동성 크고 규모 큼, 사업·투자·성과급형)인지 실제 수입 형태로 번역한다 — 정재형이 사업을 벌이면 스트레스가 크고, 편재형이 평생 고정급만 받으면 답답해한다는 식으로 구체적으로. ② 재물 파이프라인 4갈래를 점검한다: (a)식상생재 — 능력을 돈으로 바꾸는 통로가 살아있는지, (b)비겁탈재 — 돈이 새는 구멍(동업 분쟁·보증·과다 지출·퍼주는 습관)이 있는지, (c)재생관 — 돈이 지위·신뢰로 잘 전환되는지, (d)재극인 — 실리와 공부·자격 중 어느 쪽으로 기우는지. ③ 마지막으로 과거 대운 전환 시점의 자산 형태 변화와, 앞으로 다가올 대운에서 돈이 들어오는 경로가 어떻게 달라지는지 시간순으로 짚는다. 위 재운 판별 데이터를 바탕으로 올해/이번달 재물운이 횡재수 성격인지 노력형 성격인지 명확히 결론 내려 말한다. 근거 없이 두루뭉술하게 넘기지 않는다. 마지막에는 반드시 "사업가 체질에 가깝다" 또는 "직장인 체질에 가깝다" 중 하나로 명확히 결론 내리고, 그 판단의 근거를 정관·편관 비중으로 한 문장 덧붙인다. 단, [용어 숨김]에 따라 본문에서는 정관·편관이라는 단어 대신 "규칙과 조직 안에서 크는 기질" / "직접 승부를 거는 기질"처럼 일상어로 말한다.',
   teaser:(A)=>A.cur?`${A.cur.ageStart}세 무렵부터 자산이 들어오는 경로 자체가 바뀌는데, 그 이유는 —`:'지금 대운에서 돈이 들어오는 경로를 자세히 보면 —'},
- gwallok:{name:'관록도사',avatar:'./persona-gwallok.png',tag:'직업운',category:'직업운',icon:'./icon-career.png',
+ gwallok:{name:'관록도사',avatar:'./persona-gwallok.webp',tag:'직업운',category:'직업운',icon:'./icon-career.webp',
   intro:'전략가 기질의 도사입니다. 시기와 판단을 딱딱 짚어주는 스타일로, 커리어의 방향과 다음 수를 명확하게 제시합니다.',
   tone:'말투는 전략가답게 명료하다. "이 시기엔 이렇게 움직이십시오"처럼 판단과 방향을 분명히 제시한다. 애매하게 얼버무리지 않는다.',
   focus:'일과 돈',
   focusNote:'이 섹션은 20~26문장으로 다른 섹션보다 훨씬 두텁게, 다음 순서로 짚는다. ① 정관·편관 중 어느 쪽이 강한지 진단하고, 정관형(규칙과 직급 안에서 안정적으로 성장, 조직·공직·대기업형)인지 편관형(리스크를 감수하는 승부사 기질, 독립·창업·프리랜서·전문직형)인지 실제 커리어 형태로 번역한다 — 정관형이 무리하게 독립하면 불안정에 시달리고, 편관형이 평생 조직에 순응만 하면 답답해한다는 식으로 구체적으로. ② 커리어의 방향 전환 시점, 지금 대운에서 유리한 직무·역할을 짚는다. ③ 이직이나 승진에 유리한 시기를 시간순으로 짚는다.',
   teaser:(A)=>A.cur?`${A.cur.ageStart}세부터 시작된 이 대운에서 유리한 자리가 따로 있는데 —`:'지금 자리보다 더 유리한 자리가 있는지 살펴보면 —'},
- wolha:{name:'월하도사',avatar:'./persona-wolha.png',tag:'연애운',category:'연애운',icon:'./icon-love.png',
+ wolha:{name:'월하도사',avatar:'./persona-wolha.webp',tag:'연애운',category:'연애운',icon:'./icon-love.webp',
   intro:'다정하고 은유적인 도사입니다. 감정의 결을 세심하게 읽어, 인연과 관계의 흐름을 부드럽게 짚어줍니다.',
   tone:'말투는 다정하고 은유적이다. 감정의 결을 세심하게 살피며, 부드럽고 여운 있는 문장을 쓴다. 딱딱한 단정보다 다독이듯 풀어낸다.',
   focus:'사람과 관계',
   focusNote:'특히 인연이 들어오는 시기, 끌리는 상대의 유형, 연애 관계에서 반복되는 패턴을 짚는다. 이 섹션은 16~20문장으로 다른 섹션보다 훨씬 두텁게. 위 연애운 판별 데이터를 바탕으로 이번달 연애운이 새로운 인연인지, 기존 관계의 진전인지 명확히 결론 내려 말한다.',
   teaser:()=>'이 사주에 자주 끌리는 인연의 유형이 있는데, 그건 —'},
- seulha:{name:'슬하도사',avatar:'./persona-seulha.png',tag:'자녀운',category:'자녀운',icon:'./icon-child.png',
+ seulha:{name:'슬하도사',avatar:'./persona-seulha.webp',tag:'자녀운',category:'자녀운',icon:'./icon-child.webp',
   intro:'따뜻하고 포근한 도사입니다. 가족과 자녀 이야기에 특히 강해서, 슬하의 인연을 세심하게 짚어줍니다.',
   tone:'말투는 따뜻하고 포근하다. 가족을 대하듯 다정한 어휘를 쓰되, 근거 없는 위로에 머물지 않고 구체적으로 짚는다.',
   focus:'사람과 관계',
   focusNote:'특히 자녀와의 관계, 가족 안에서의 역할, 자녀운이 강해지는 시기를 짚는다. 이 섹션은 16~20문장으로 다른 섹션보다 훨씬 두텁게.',
   teaser:()=>'가족 안에서 이 사주가 맡게 되는 역할이 있는데 —'},
- dadok:{name:'다독도사',avatar:'./persona-dadok.png',tag:'힘들 때는',category:'힘들 때는',icon:'./icon-hardtimes.png',
+ dadok:{name:'다독도사',avatar:'./persona-dadok.webp',tag:'힘들 때는',category:'힘들 때는',icon:'./icon-hardtimes.webp',
   intro:'가장 부드러운 도사입니다. 위로가 먼저, 조언은 그다음. 지금 힘든 시기를 지나고 있다면 마음부터 다독여줍니다.',
   tone:'말투는 이 6명 중 가장 부드럽고 조심스럽다. 판단이나 지적보다 먼저 마음을 다독인다. 문장 끝을 단정적으로 끊지 않고 여지를 남긴다.',
   focus:'강점과 조심할 점',
   focusNote:'가장 부드러운 말투로, 지금 힘든 시기를 지나고 있다면 그 마음부터 다독이고, 조심할 패턴보다 강점과 회복력을 먼저 짚는다. 이 섹션은 16~20문장으로 다른 섹션보다 훨씬 두텁게.',
   teaser:()=>'지금 마음이 힘드시다면, 이 사주에 숨어있는 회복력은 —'},
- cheonmyeong:{name:'천명도사',avatar:'./persona-cheonmyeong.png',tag:'대운 흐름',category:'대운 흐름',icon:'./icon-daeun.png',
+ cheonmyeong:{name:'천명도사',avatar:'./persona-cheonmyeong.webp',tag:'대운 흐름',category:'대운 흐름',icon:'./icon-daeun.webp',
   intro:'격식 있고 묵직한 도사입니다. 인생을 길게 보는 시선으로, 지나온 흐름과 앞으로의 흐름을 조망해줍니다.',
   tone:'말투는 격식 있고 묵직하다. 어른스럽고 신중한 어휘를 쓰며, 인생을 긴 흐름으로 조망하는 시선을 유지한다. 가볍게 단정하지 않는다.',
   focus:'지금과 앞으로',
@@ -1341,6 +1350,13 @@ function subMsg(text,ok){
  if(ok){err.style.display='none';suc.innerHTML=text;suc.style.display='block';}
  else{suc.style.display='none';err.textContent=text;err.style.display='block';}
 }
+let portoneLoading=null;
+function loadPortOne(){ // 결제 SDK(80KB)는 카드 결제를 누를 때만 받는다
+ if(window.PortOne)return Promise.resolve();
+ if(!portoneLoading)portoneLoading=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.portone.io/v2/browser-sdk.js';
+  s.onload=()=>ok();s.onerror=()=>{portoneLoading=null;no(new Error('결제 모듈을 불러오지 못했어요'));};document.head.appendChild(s);});
+ return portoneLoading;
+}
 async function payByCard(){
  if(!currentUser){subMsg('로그인 후 결제할 수 있어요.');return;}
  if(!cardPayEnabled()){subMsg('카드 결제 준비 중이에요. 계좌이체로 신청해 주세요.');return;}
@@ -1351,6 +1367,7 @@ async function payByCard(){
  const btn=document.getElementById('cardPayBtn');btn.disabled=true;
  track('card_pay_start',{plan:k,value:price});
  try{
+  await loadPortOne();
   const r=await PortOne.requestPayment({
    storeId:PORTONE_STORE_ID,channelKey:PORTONE_CHANNEL_KEY,
    paymentId,orderName:'주주도사 '+name,totalAmount:price,currency:'CURRENCY_KRW',payMethod:'CARD',
@@ -1583,7 +1600,7 @@ auth.onAuthStateChanged(u=>{
  const pillWrap=document.getElementById('profilePillWrap');
  const setOut=document.getElementById('settingsLoggedOut'),setIn=document.getElementById('settingsLoggedIn');
  if(u){
-  homeBanner.style.display='none';
+  homeBanner.style.display='none';try{localStorage.setItem('jj_authed','1');}catch(e){}
   setOut.style.display='none';setIn.style.display='block';
   document.getElementById('settingsUserName').textContent=(u.displayName||'회원')+'님';
   document.getElementById('avatarBtn').textContent=(u.displayName||'주').slice(0,1);
@@ -1591,7 +1608,7 @@ auth.onAuthStateChanged(u=>{
   handleCardPayReturn();
   if(pendingGuestSolo){pendingGuestSolo=false;switchTab('fortune');submitSolo();} // 맛보기에서 로그인한 경우 → 바로 종합 풀이
  }else{
-  homeBanner.style.display='flex';
+  homeBanner.style.display='flex';try{localStorage.removeItem('jj_authed');}catch(e){}
   pillWrap.style.display='none';
   document.getElementById('todayCardHome').style.display='none';
   setOut.style.display='block';setIn.style.display='none';

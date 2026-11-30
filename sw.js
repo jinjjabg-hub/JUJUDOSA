@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jujudosa-shell-v5';
+const CACHE_NAME = 'jujudosa-shell-v6';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const SHELL_FILES = [
   './manifest.json',
   './logo.png',
   './avatar.png',
+  './avatar.webp',
+  './logo.webp',
   './icon-192.png',
   './icon-512.png'
 ];
