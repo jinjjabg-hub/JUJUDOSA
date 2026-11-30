@@ -5,7 +5,7 @@
  * 확인: 주소 끝에 ?trackdebug=1 을 붙이면 보내는 이벤트가 브라우저 콘솔에 찍힌다.
  */
 (function (root) {
-  var GA_ID = ''; // 예: 'G-XXXXXXXXXX'
+  var GA_ID = 'G-YL8RTX5800'; // GA4 웹 스트림(juju.bizmy.net) 측정 ID — 공개돼도 되는 값
 
   var debug = false;
   try { debug = /[?&]trackdebug=1/.test(location.search); } catch (e) {}
