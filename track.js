@@ -53,4 +53,26 @@
       if (GA_ID) gtag('set', 'user_properties', p);
     } catch (e) {}
   };
+
+  // 화면 오류 자동 수집: 오류 종류·파일·줄 번호만 보낸다(오류 문장은 사용자 입력이 섞일 수 있어 보내지 않음).
+  // 같은 오류는 한 페이지에서 한 번만, 전체 최대 5건까지만 보낸다.
+  var errSent = {}, errCount = 0;
+  function reportError(kind, err, file, line) {
+    try {
+      var name = (err && err.name) || kind;
+      var f = String(file || '').split('/').pop().split('?')[0] || '-';
+      var key = name + '|' + f + '|' + (line || 0);
+      if (errSent[key] || errCount >= 5) return;
+      errSent[key] = 1; errCount++;
+      root.track('js_error', { kind: kind, name: name, file: f, line: Number(line) || 0, page: location.pathname.split('/').pop() || 'index.html' });
+    } catch (e) {}
+  }
+  root.addEventListener('error', function (ev) {
+    if (!ev || !ev.message) return; // 이미지 등 리소스 로딩 실패는 제외
+    reportError('error', ev.error, ev.filename, ev.lineno);
+  });
+  root.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    reportError('promise', r instanceof Error ? r : null, '', 0);
+  });
 })(window);
