@@ -1265,7 +1265,7 @@ function openNewYear(){
  if(!currentUser||!savedProfiles.length){openRegisterFresh();return;} // 사주가 없으면 먼저 입력 (로그인 전에는 맛보기에 한 줄 총평이 나온다)
  const selfP=nySelf();
  if(selfP.readings&&selfP.readings[NY_ID]&&selfP.readings[NY_ID].text){switchTab('fortune');startFromProfile(selfP,NY_ID);return;} // 이미 받은 풀이는 차감 없이 다시 보기
- const S=parseSajuFromData(selfP.bdate,selfP.btime,selfP.gender,parseFloat(selfP.region)||126.98,selfP.calType,selfP.isLeap);
+ const S=parseSajuFromData(selfP.bdate,selfP.btime,selfP.gender,parseFloat(selfP.region)||126.98,selfP.calType,selfP.isLeap,selfP.timeUnknown);
  if(!S){switchTab('fortune');return;}
  document.getElementById('nyLine').textContent=nyOneLine(S.r.pillars[2].stem);
  document.getElementById('nyModal').style.display='flex';
@@ -1430,9 +1430,9 @@ function parsePersonLocal(p){
   let y=+dg.slice(0,4),mo=+dg.slice(4,6),d=+dg.slice(6,8);
   if(p.calType==='lunar'){const s=lunarToSolar(y,mo,d,p.isLeap);if(!s)return null;y=s.y;mo=s.mo;d=s.d;}
   const[h,mi]=(p.btime||'12:00').split(':').map(Number);
-  const r=computeSaju({y,mo,d,h,mi,timeUnknown:false,lonDeg:parseFloat(p.region)||126.98,useLon:true});
+  const r=computeSaju({y,mo,d,h,mi,timeUnknown:!!p.timeUnknown,lonDeg:parseFloat(p.region)||126.98,useLon:true});
   const mp=r.pillars[1],yp=r.pillars[0];
-  const daeun=computeDaeun(r.jde,yp.stem,mp.stem,mp.branch,p.gender);
+  const daeun=p.timeUnknown?null:computeDaeun(r.jde,yp.stem,mp.stem,mp.branch,p.gender);
   const nowY=new Date().getFullYear(),age=nowY-y+1;
   let cur=null;if(daeun)for(const pp of daeun.pillars)if(age>=pp.ageStart&&age<=pp.ageEnd)cur=pp;
   return{r,daeun,cur,age};
@@ -1597,21 +1597,36 @@ auth.onAuthStateChanged(u=>{
  }
 });
 let savedProfiles=[];
+// 같은 명식인지 판정: 생년월일·양음력·성별이 같고, 음력이면 윤달 여부까지 같아야 한다(윤달이면 양력 날짜가 한 달 가까이 다름).
+// '시간 모름'끼리는 시각을 비교하지 않는다. 예전 프로필('시간 모름'을 저장하지 않던 때)은 시각으로만 비교한다.
+function sameSaju(x,bd,bt,g,cal,leap,tu){
+ cal=cal||'solar';
+ if(x.bdate!==bd||x.gender!==g||(x.calType||'solar')!==cal)return false;
+ if(cal==='lunar'&&!!x.isLeap!==!!leap)return false;
+ if(x.timeUnknown===undefined)return (x.btime||'')===(bt||'');
+ if(!!x.timeUnknown!==!!tu)return false;
+ return !!tu||(x.btime||'')===(bt||'');
+}
 // 저장한(또는 이미 있던 같은 사주) 프로필 ID를 돌려준다 → 첫 풀이를 그 프로필에 저장하기 위해 필요
-async function saveProfile(label,bd,bt,g,region,mbti,cal,leap){
+async function saveProfile(label,bd,bt,g,region,mbti,cal,leap,tu){
  if(!currentUser)return null;
  try{
   const col=db.collection('users').doc(currentUser.uid).collection('profiles');
   const existing=await col.get();
-  const same=existing.docs.find(d=>{const x=d.data();
-   return x.bdate===bd&&(x.btime||'')===(bt||'')&&(x.calType||'solar')===(cal||'solar')&&x.gender===g;});
-  if(same){if(!savedProfiles.some(x=>x.id===same.id))savedProfiles.unshift({id:same.id,...same.data()});loadProfiles();return same.id;} // 같은 사주를 다시 입력한 경우: 새로 만들지 않고 기존 프로필(이미 받은 풀이 포함)을 쓴다
+  const same=existing.docs.find(d=>sameSaju(d.data(),bd,bt,g,cal,leap,tu));
+  if(same){ // 같은 사주를 다시 입력한 경우: 새로 만들지 않고 기존 프로필(이미 받은 풀이 포함)을 쓴다
+   const sd={id:same.id,...same.data()};
+   if(sd.timeUnknown===undefined){sd.timeUnknown=!!tu;col.doc(same.id).set({timeUnknown:!!tu},{merge:true}).catch(()=>{});} // 예전 프로필에 '시간 모름' 여부를 기록 → 다음에 열어도 같은 명식
+   const i=savedProfiles.findIndex(x=>x.id===same.id);
+   if(i>-1)savedProfiles[i].timeUnknown=sd.timeUnknown;else savedProfiles.unshift(sd);
+   loadProfiles();return same.id;
+  }
   const isFirst=existing.empty;
   const ref=await col.add({label,bdate:bd,btime:bt,gender:g,region,mbti:mbti||'',
-   calType:cal||'solar',isLeap:!!leap,isSelf:isFirst,
+   calType:cal||'solar',isLeap:!!leap,timeUnknown:!!tu,isSelf:isFirst,
    savedAt:firebase.firestore.FieldValue.serverTimestamp()});
   track('profile_save',{first:isFirst});
-  savedProfiles.unshift({id:ref.id,label,bdate:bd,btime:bt,gender:g,region,mbti:mbti||'',calType:cal||'solar',isLeap:!!leap,isSelf:isFirst});
+  savedProfiles.unshift({id:ref.id,label,bdate:bd,btime:bt,gender:g,region,mbti:mbti||'',calType:cal||'solar',isLeap:!!leap,timeUnknown:!!tu,isSelf:isFirst});
   loadProfiles();
   return ref.id;
  }catch(e){console.error('프로필 저장 실패',e);return null;}
@@ -1732,7 +1747,7 @@ async function loadFortuneFor(id){
  const p=savedProfiles.find(x=>x.id===id);if(!p)return;
  document.getElementById('tfBodyHome').textContent='불러오는 중…';
  {const ij=document.getElementById('tfIljin');
-  try{const S=parseSajuFromData(p.bdate,p.btime,p.gender,parseFloat(p.region)||126.98,p.calType,p.isLeap);
+  try{const S=parseSajuFromData(p.bdate,p.btime,p.gender,parseFloat(p.region)||126.98,p.calType,p.isLeap,p.timeUnknown);
    ij.textContent=iljinLine(S.r.pillars[2].stem);ij.style.display='block';}catch(e){ij.style.display='none';}}
  const setSelfBtn=document.getElementById('tfSetSelfHome');
  setSelfBtn.style.display=p.isSelf?'none':'block';
@@ -1759,11 +1774,12 @@ function fillFromProfile(p){
  document.getElementById('mbti').value=p.mbti||'';
  setCal(p.calType==='lunar'?'lunar':'solar');
  document.getElementById('isLeap').checked=!!p.isLeap;
+ document.getElementById('timeUnknown').checked=!!p.timeUnknown; // '시간 모름'으로 저장한 프로필은 다시 열어도 시주 없이 계산
  setG(p.gender);
 }
 
 /* ===== 오늘의 운세 ===== */
-function parseSajuFromData(bdate,btime,gender,lonDeg,cal,isLeap){
+function parseSajuFromData(bdate,btime,gender,lonDeg,cal,isLeap,tu){
  const dg=(bdate||'').replace(/\D/g,'');
  if(dg.length!==8)return null;
  let y=+dg.slice(0,4),mo=+dg.slice(4,6),d=+dg.slice(6,8);
@@ -1773,9 +1789,9 @@ function parseSajuFromData(bdate,btime,gender,lonDeg,cal,isLeap){
   y=s.y;mo=s.mo;d=s.d;
  }
  const[h,mi]=(btime||'12:00').split(':').map(Number);
- const r=computeSaju({y,mo,d,h,mi,timeUnknown:false,lonDeg:lonDeg||126.98,useLon:true});
+ const r=computeSaju({y,mo,d,h,mi,timeUnknown:!!tu,lonDeg:lonDeg||126.98,useLon:true});
  const mp=r.pillars[1],yp=r.pillars[0];
- const daeun=computeDaeun(r.jde,yp.stem,mp.stem,mp.branch,gender);
+ const daeun=tu?null:computeDaeun(r.jde,yp.stem,mp.stem,mp.branch,gender); // 시간 모름이면 대운 생략(종합 풀이와 같은 기준)
  const nowY=new Date().getFullYear(),age=nowY-y+1;
  let cur=null;if(daeun)for(const pp of daeun.pillars)if(age>=pp.ageStart&&age<=pp.ageEnd)cur=pp;
  return{r,daeun,cur,age,gender,nowY};
@@ -1790,7 +1806,7 @@ async function getOrGenerateFortune(p,docId){
   const diffDays=Math.floor((new Date(today)-new Date(p.fortuneDate))/86400000);
   if(diffDays<intervalDays)return p.fortuneText;
  }
- const P=parseSajuFromData(p.bdate,p.btime,p.gender,parseFloat(p.region)||126.98,p.calType,p.isLeap);
+ const P=parseSajuFromData(p.bdate,p.btime,p.gender,parseFloat(p.region)||126.98,p.calType,p.isLeap,p.timeUnknown);
  if(!P)return '생년월일 정보가 정확하지 않아 운세를 계산할 수 없습니다.';
  const t=new Date();
  const todayStr=`${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일`;
@@ -2124,7 +2140,7 @@ async function submitSolo(){
    const bdVal=document.getElementById('bdate').value;
    label=bdVal+(calType==='lunar'?' (음)':'');
    // 프로필을 먼저 저장하고 그 ID로 풀이를 시작해야, 첫 풀이와 이어지는 상담이 프로필에 남는다
-   profileId=await saveProfile(label,bdVal,document.getElementById('btime').value,gender,document.getElementById('region').value,mbtiVal,calType,document.getElementById('isLeap').checked);
+   profileId=await saveProfile(label,bdVal,document.getElementById('btime').value,gender,document.getElementById('region').value,mbtiVal,calType,document.getElementById('isLeap').checked,document.getElementById('timeUnknown').checked);
   }finally{soloSubmitting=false;}
   const sp=profileId&&savedProfiles.find(x=>x.id===profileId);
   if(sp){startFromProfile(sp,'general');return;} // 이미 받은 풀이가 있으면 차감 없이 다시 보여준다

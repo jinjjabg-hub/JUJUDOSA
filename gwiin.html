@@ -55,6 +55,9 @@ h2{font-size:16px;font-weight:800;margin-bottom:10px}
 .hint{font-size:11.5px;color:var(--sub);margin-top:6px;line-height:1.6}
 .notice{background:var(--bg);border-radius:12px;padding:12px 14px;font-size:12px;
   color:var(--sub);line-height:1.7;margin-top:14px}
+.agree{display:flex;gap:9px;align-items:flex-start;margin-top:14px;font-size:13px;line-height:1.6;
+  color:var(--text);cursor:pointer}
+.agree input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--primary)}
 
 /* 결과 히어로 */
 .hero{text-align:center;padding:8px 0 4px}
@@ -257,9 +260,13 @@ function autoFmtDate(el){el.addEventListener('input',()=>{
 /* ===== 라우팅 ===== */
 const params=new URLSearchParams(location.search);
 const MAP_UID=params.get('u'),MAP_ID=params.get('m');
+const ID_RE=/^[A-Za-z0-9_-]{1,128}$/; // 링크의 사용자·지도 번호 형식 (엉뚱한 경로 조회 방지)
 auth.onAuthStateChanged(u=>{currentUser=u;route();});
 function route(){
- if(MAP_UID&&MAP_ID)renderGuestView();
+ if(MAP_UID||MAP_ID){
+  if(ID_RE.test(MAP_UID||'')&&ID_RE.test(MAP_ID||''))renderGuestView();
+  else document.getElementById('app').innerHTML='<div class="card"><h2>지도를 찾을 수 없어요</h2><div class="sub">링크 주소가 올바르지 않아요.</div><button class="go" onclick="location.href=\'./gwiin.html\'">내 귀인지도 만들기</button></div>';
+ }
  else renderOwnerView();
 }
 
@@ -294,8 +301,10 @@ function drawGuestForm(){
     <input type="text" id="gDate" inputmode="numeric" maxlength="10" placeholder="예) 19930821">
     <select id="gCal" class="field"><option value="solar">양력</option><option value="lunar">음력</option></select>
    </div>
+   <label class="agree"><input type="checkbox" id="gAgree"><span><b>[필수]</b> 이름(별명)과 생년월일을 ${name}님의 귀인지도에 저장하는 데 동의해요.</span></label>
+   <div class="hint">저장된 정보는 ${name}님만 볼 수 있고, ${name}님이 지우거나 탈퇴하면 함께 삭제돼요. 두 사람의 관계를 계산하는 데만 써요.</div>
    <div class="err" id="gErr"></div>
-   <button class="go" onclick="submitGuest()">${name}님과의 인연 보기</button>
+   <button class="go" id="gSubmit" onclick="submitGuest()">${name}님과의 인연 보기</button>
    <div class="notice">관계는 연주·월주·일주(삼주)만으로 봐요. 태어난 시각은 정식 궁합에서만 반영해요.</div>
   </div>`;
  autoFmtDate(document.getElementById('gDate'));
@@ -309,9 +318,12 @@ async function submitGuest(){
  if(!name){err.textContent='이름 또는 별명을 입력해 주세요.';err.style.display='block';return;}
  const p=parseBirth(dateStr,cal,false);
  if(p.err){err.textContent=p.err;err.style.display='block';return;}
+ if(!document.getElementById('gAgree').checked){err.textContent='정보 저장에 동의해 주세요.';err.style.display='block';return;}
 
+ const btn=document.getElementById('gSubmit');btn.disabled=true;
  const entriesCol=db.collection('users').doc(MAP_UID).collection('gwiinMaps').doc(MAP_ID).collection('entries');
  const rel=calcRelation(ownerSaju,p.saju);
+ let saved=true;
 
  // 같은 이름+생일은 항상 같은 문서 ID → 두 번 참여해도 한 줄만 남는다.
  // (참여자는 다른 사람의 명단·생일을 읽을 수 없으므로, 조회 대신 "이미 있으면 저장 거절"로 중복을 막는다)
@@ -322,12 +334,14 @@ async function submitGuest(){
    relKey:rel.relKey,relName:rel.relName,score:rel.score,element:rel.element,
    createdAt:firebase.firestore.FieldValue.serverTimestamp()});
  }catch(e){
-  if(e&&e.code!=='permission-denied')console.error('참여 저장 실패',e); // permission-denied = 이미 참여한 사람
+  // permission-denied = 이미 참여한 사람 → 결과만 다시 보여준다. 그 밖의 실패(네트워크 등)는 화면에 알린다.
+  if(!(e&&e.code==='permission-denied')){saved=false;console.error('참여 저장 실패',e);}
  }
- track('gwiin_guest_join',{rel:rel.relKey});
- drawGuestResult(rel,name);
+ btn.disabled=false;
+ track('gwiin_guest_join',{rel:rel.relKey,saved});
+ drawGuestResult(rel,name,saved);
 }
-function drawGuestResult(rel,myName){
+function drawGuestResult(rel,myName,saved){
  const owner=esc(ownerData.ownerName);
  document.getElementById('app').innerHTML=`
   <div class="card">
@@ -336,6 +350,7 @@ function drawGuestResult(rel,myName){
     <div class="label">${rel.emoji} ${esc(rel.relName)}</div>
     <div class="score">케미 ${Number(rel.score)||0}점</div>
     <div class="line">${esc(rel.desc)}</div>
+    ${saved===false?'<div class="hint" style="color:var(--fire)">지도에 기록하지 못했어요. 잠시 후 다시 시도해 주세요.</div>':''}
    </div>
    <details style="margin-top:14px">
     <summary>이 결과는 어떻게 나온 건가요?</summary>
@@ -403,9 +418,9 @@ function drawOwnerView_LoggedOut(){
   </div>
   <div class="card" id="emailLoginBox" style="display:none">
    <label class="f">이메일</label>
-   <input type="text" id="gwLoginEmail" placeholder="name@email.com">
+   <input type="email" id="gwLoginEmail" class="field" placeholder="name@email.com" autocomplete="username">
    <label class="f">비밀번호</label>
-   <input type="text" id="gwLoginPw" placeholder="비밀번호" style="-webkit-text-security:disc">
+   <input type="password" id="gwLoginPw" class="field" placeholder="비밀번호" autocomplete="current-password">
    <div class="err" id="gwLoginErr"></div>
    <button class="go" onclick="loginEmail()">로그인</button>
    <div class="hint">주주도사 앱에 가입한 계정으로 로그인해 주세요. 계정이 없다면 주주도사 앱에서 먼저 회원가입해 주세요.</div>
@@ -464,14 +479,16 @@ async function createMap(){
   drawOwnerMap(ref.id,snap.data());
  }catch(e){console.error('지도 생성 실패',e);err.textContent='지도를 만들지 못했어요. 잠시 후 다시 시도해 주세요.';err.style.display='block';}
 }
+const MAX_ENTRIES=300; // 주인 화면에서 한 번에 불러오는 참여자 수 상한(스팸이 쌓여도 화면·읽기 비용이 커지지 않게)
 async function drawOwnerMap(mapId,data){
  const app=document.getElementById('app');
  app.innerHTML='<div class="loading">참여자를 불러오는 중…</div>';
- let entries=[];
+ let entries=[],capped=false;
  try{
   const snap=await db.collection('users').doc(currentUser.uid).collection('gwiinMaps').doc(mapId)
-   .collection('entries').get();
+   .collection('entries').orderBy('createdAt','desc').limit(MAX_ENTRIES).get();
   entries=snap.docs.map(d=>({id:d.id,...d.data()}));
+  capped=snap.size>=MAX_ENTRIES;
  }catch(e){console.error(e);}
  entries.sort((a,b)=>(b.score||0)-(a.score||0));
  const counts={};REL_ORDER.forEach(k=>counts[k]=0);
@@ -512,6 +529,7 @@ async function drawOwnerMap(mapId,data){
 
   <div class="card">
    <h2>내 지도 · ${entries.length}명</h2>
+   ${capped?`<div class="hint" style="margin-bottom:6px">최근 참여한 ${MAX_ENTRIES}명까지 보여드려요.</div>`:''}
    ${rows}
    <details>
     <summary>관계 이름은 무슨 뜻인가요?</summary>
