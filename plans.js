@@ -18,8 +18,9 @@
   // 예전 등급명 → 새 등급 (기존 회원 호환)
   var LEGACY = { lite: 'basic', standard: 'plus' };
   var PACK = { name: '상담팩', price: 9900, consult: 77, validDays: PASS_DAYS };
-  // 사용자에게 직접 보이지 않는 내부 호출(요약·digest)의 1인 1일 남용 방지 한도
-  var INTERNAL_DAILY = { summary: 40, digest: 20 };
+  // 사용자에게 직접 보이지 않는 내부 호출(요약·digest)의 1인 1일 남용 방지 한도.
+  // summary: 상담 1회가 끝날 때 1번 / digest: 첫 풀이 1건당 1번(예전 풀이는 처음 열 때 1번) → 하루 이 정도면 충분
+  var INTERNAL_DAILY = { summary: 20, digest: 12 };
 
   root.PASS_DAYS = PASS_DAYS;
   root.PLANS = PLANS;

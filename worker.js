@@ -35,8 +35,17 @@ const CONFIG = {
   MAX_TOKENS: { reading: 7600, gunghap: 7600, consult: 2000, mbti: 3000, summary: 800, digest: 800, daily: 800 },
   // kind → 통과시킬 messages 개수 (최근 N개)
   HISTORY_LIMIT: { consult: 6 },
-  // 호출 1건 입력 길이 상한(글자) — 원가 상한용
-  INPUT_CHARS: { system: 60000, messages: 60000, body: 300000 },
+  // 호출 1건 입력 길이 상한(글자) — 원가 상한용. 정상 화면이 보내는 최대 길이(2026-11-30 실측)의 약 1.5배.
+  //  실측 최대: reading 12,362(신년운세) / gunghap 6,268 / consult 8,396(+기록 최대 약 2만) / mbti 751+답변 /
+  //            daily 544 / summary 412+12,600 / digest 223+20,007
+  //  ※ 화면의 지시문을 늘리면 이 숫자도 함께 늘려야 한다(넘으면 400 'system too long').
+  INPUT_CHARS: {
+    system:   { reading: 18000, gunghap: 10000, consult: 14000, mbti: 2000, daily: 2000, summary: 1000, digest: 600 },
+    messages: { reading: 2000, gunghap: 2000, consult: 30000, mbti: 12000, daily: 300, summary: 15000, digest: 20500 },
+    body: 80000,
+  },
+  // 이메일로 가입한 계정은 메일 인증을 마쳐야 AI를 쓸 수 있다(가짜 메일로 무료 계정을 찍어내 무료 한도를 반복 사용하는 것 차단)
+  REQUIRE_EMAIL_VERIFIED: true,
 
   // 단가 (USD / 100만 토큰)
   PRICE: {
@@ -137,7 +146,8 @@ async function verifyIdToken(token) {
   if (typeof payload.exp !== 'number' || payload.exp <= now) return null;
   if (typeof payload.iat !== 'number' || payload.iat > now + 60) return null;
   if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) return null;
-  return payload.sub; // uid
+  const fb = payload.firebase || {};
+  return { uid: payload.sub, provider: fb.sign_in_provider || '', emailVerified: payload.email_verified === true };
 }
 
 /* ===================== 서비스 계정 → Firestore REST 로 tier 읽기 ===================== */
@@ -225,7 +235,7 @@ function sanitize(body, kind) {
   } else if (body.system != null) {
     throw new Error('bad system');
   }
-  if (sysChars > CONFIG.INPUT_CHARS.system) throw new Error('system too long');
+  if (sysChars > CONFIG.INPUT_CHARS.system[kind]) throw new Error('system too long');
 
   if (!Array.isArray(body.messages) || !body.messages.length) throw new Error('messages required');
   let msgs = body.messages.map((m) => {
@@ -238,7 +248,7 @@ function sanitize(body, kind) {
     while (msgs.length && msgs[0].role !== 'user') msgs.shift(); // 첫 메시지는 user 여야 함
   }
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') throw new Error('last message must be user');
-  if (msgs.reduce((n, m) => n + m.content.length, 0) > CONFIG.INPUT_CHARS.messages) throw new Error('messages too long');
+  if (msgs.reduce((n, m) => n + m.content.length, 0) > CONFIG.INPUT_CHARS.messages[kind]) throw new Error('messages too long');
   out.messages = msgs;
   if (CONFIG.THINKING_OFF_MODELS.includes(out.model)) out.thinking = { type: 'between_tools' }; // 도구가 없으므로 사실상 추론 없음
 
@@ -616,8 +626,9 @@ export default {
 
     // 1) 인증
     const auth = request.headers.get('Authorization') || '';
-    const uid = auth.startsWith('Bearer ') ? await verifyIdToken(auth.slice(7)).catch(() => null) : null;
-    if (!uid) return json({ error: 'unauthorized' }, 401, cors);
+    const who = auth.startsWith('Bearer ') ? await verifyIdToken(auth.slice(7)).catch(() => null) : null;
+    if (!who) return json({ error: 'unauthorized' }, 401, cors);
+    const uid = who.uid;
 
     // 카드 결제 확인 (AI 요청과 같은 로그인 토큰 사용)
     if (url.pathname === '/pay/confirm') {
@@ -642,6 +653,7 @@ export default {
     } catch (e) { return json({ error: 'bad_request' }, 400, cors); }
     const kind = body && body.kind;
     if (!AI_KINDS.includes(kind)) return json({ error: 'bad_kind' }, 400, cors);
+    if (CONFIG.REQUIRE_EMAIL_VERIFIED && who.provider === 'password' && !who.emailVerified) return json({ error: 'verify_email' }, 403, cors);
     let upstream;
     try { upstream = sanitize(body, kind); } catch (e) { return json({ error: 'bad_request', detail: e.message }, 400, cors); }
 

@@ -492,7 +492,7 @@ button.go:active{transform:scale(.98);opacity:.9}
         </div>
         <div class="chat-hint">전체적인 운세를 바탕으로 궁금한 걸 자세히 물어보세요</div>
         <div class="inputbar">
-          <input type="text" id="q" placeholder="예: 재물운을 더 자세히 알려주세요" onkeydown="if(event.key==='Enter')send()">
+          <input type="text" id="q" maxlength="1000" placeholder="예: 재물운을 더 자세히 알려주세요" onkeydown="if(event.key==='Enter')send()">
           <button onclick="send()">전송</button>
         </div>
         <div class="err" id="cerr"></div>
@@ -827,6 +827,7 @@ const FIREBASE_CONFIG = {
 };
 firebase.initializeApp(FIREBASE_CONFIG);
 const auth = firebase.auth();
+try{auth.languageCode='ko';}catch(e){} // 인증·비밀번호 재설정 메일을 한국어로
 const db = firebase.firestore();
 let currentUser = null;
 
@@ -1570,7 +1571,10 @@ function emailSignupSubmit(){
  const btn=document.getElementById('signupBtn');
  btn.disabled=true;
  auth.createUserWithEmailAndPassword(email,pw)
-  .then(()=>{btn.disabled=false;track('sign_up',{method:'email'});closeSignupModal();})
+  .then(cred=>{btn.disabled=false;track('sign_up',{method:'email'});closeSignupModal();
+   // 메일 인증을 마쳐야 도사님 상담(AI)을 쓸 수 있다 — 가짜 메일로 무료 계정을 계속 만드는 것을 막기 위함
+   cred.user.sendEmailVerification().then(()=>alert(email+' 로 인증 메일을 보냈어요.\n메일의 링크를 누르면 도사님 풀이·상담을 바로 이용할 수 있어요.\n(메일이 안 보이면 스팸함도 확인해 주세요)')).catch(()=>{});
+  })
   .catch(e=>{btn.disabled=false;err.textContent=emailAuthErrMsg(e);err.style.display='block';});
 }
 auth.onAuthStateChanged(u=>{
@@ -1978,7 +1982,7 @@ function renderMdQuestion(){
  document.getElementById('mdQBox').innerHTML=`
   <div class="mdctx">${q.ctx}</div>
   ${q.opts.map((o,i)=>`<button type="button" class="mdopt" id="mdopt${i}" onclick="pickMd(${i})">${letters[i]}. ${o}</button>`).join('')}
-  <textarea id="mdReason" class="mdtextarea" placeholder="선택한 이유를 짧게 적어주세요">${saved?saved.reason:''}</textarea>
+  <textarea id="mdReason" class="mdtextarea" maxlength="300" placeholder="선택한 이유를 짧게 적어주세요">${saved?saved.reason:''}</textarea>
   <div class="mdnav">
    ${mdIndex>0?`<button type="button" class="prow-btn" onclick="mdPrev()">이전</button>`:'<span></span>'}
    <button type="button" class="go" id="mdNext" onclick="mdNext()">${mdIndex===MBTI_DEEP_Q.length-1?'분석 시작':'다음'}</button>
@@ -2016,7 +2020,7 @@ async function runMbtiDeepAnalysis(){
  document.getElementById('mdLoading').style.display='block';
  const qaText=MBTI_DEEP_Q.map((q,i)=>{
   const a=mdAnswers[i];
-  return `Q${i+1}. ${q.ctx}\n선택: ${a.choiceText}\n이유: ${a.reason}`;
+  return `Q${i+1}. ${q.ctx}\n선택: ${a.choiceText}\n이유: ${String(a.reason||'').slice(0,400)}`;
  }).join('\n\n');
  const sys=`당신은 20년차 MBTI 분석 전문가다. 아래 20개 질문에 대한 사용자의 선택과 이유를 근거로 심층 분석한다.
 
@@ -2617,10 +2621,17 @@ function renderAccordion(text){
 }
 /* ===== AI 호출 (인증·한도·모델·토큰 상한은 Worker가 정한다) ===== */
 const AI_URL='https://jujudosa-api.jinjjabg.workers.dev/';
+function needsEmailVerify(u){return !!u&&!u.emailVerified&&(u.providerData||[]).some(p=>p&&p.providerId==='password');}
 async function aiFetch(kind,payload){
  if(!currentUser){track('login_wall',{kind});const e=new Error('login_required');e.code='login_required';throw e;}
+ let fresh=false;
+ if(needsEmailVerify(currentUser)){ // 메일 링크를 눌렀는지 서버에 다시 확인 → 인증됐으면 새 로그인 토큰으로 바로 진행
+  try{await currentUser.reload();}catch(e){}
+  if(needsEmailVerify(auth.currentUser||currentUser)){track('verify_wall',{kind});const e=new Error('verify_email');e.code='verify_email';throw e;}
+  fresh=true;
+ }
  if(kind!=='summary'&&kind!=='digest')track('ai_request',{kind});
- const token=await currentUser.getIdToken();
+ const token=await currentUser.getIdToken(fresh);
  return fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
   body:JSON.stringify(Object.assign({kind},payload))});
 }
@@ -2690,11 +2701,20 @@ async function aiError(res){ // 서버 오류 응답 → code 가 붙은 Error
  return e;
 }
 const KIND_LABEL={consult:'상담',reading:'풀이',gunghap:'궁합',mbti:'정밀 MBTI 분석',daily:'오늘의 운세'};
-const AI_FINAL_CODES=['login_required','unauthorized','quota','free_budget','budget'];
+const AI_FINAL_CODES=['login_required','unauthorized','quota','free_budget','budget','verify_email'];
+function resendVerifyMail(btn){
+ if(!currentUser)return;
+ if(btn)btn.disabled=true;
+ currentUser.sendEmailVerification()
+  .then(()=>toast((currentUser.email||'가입한 메일')+' 로 인증 메일을 다시 보냈어요. 링크를 누른 뒤 다시 시도해 주세요.'))
+  .catch(e=>toast(e&&e.code==='auth/too-many-requests'?'방금 보냈어요. 잠시 후 메일함을 확인해 주세요.':'메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.'))
+  .finally(()=>{if(btn)setTimeout(()=>{btn.disabled=false;},30000);});
+}
 function aiErrText(e){
  switch(e.code){
   case 'login_required':return '도사님과 이야기하려면 로그인이 필요해요. 설정 탭에서 로그인해 주세요.';
   case 'unauthorized':return '로그인 정보를 확인하지 못했어요. 다시 로그인해 주세요.';
+  case 'verify_email':return '메일 인증을 마치면 도사님과 이야기할 수 있어요. 가입한 메일함에서 인증 링크를 눌러 주세요.';
   case 'quota':return e.expired
    ?'이용 기간(30일)이 끝났어요. 이용권을 다시 신청하시면 이어서 이용할 수 있어요. 이전 상담 기록은 계속 볼 수 있어요.'
    :e.kind==='consult'
@@ -2844,6 +2864,11 @@ async function callDosa(maxTok,isFirst,retryCount){
   }
   if(AI_FINAL_CODES.includes(e.code)){ // 로그인·한도·예산: 재시도하지 않고 안내 (기록은 계속 볼 수 있다)
    const ce=document.getElementById('cerr');ce.textContent=aiErrText(e);ce.style.display='block';
+   if(e.code==='verify_email'){ // 인증 메일 다시 받기 + 인증 후 이어서 진행
+    const mk=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='display:inline-block;margin:8px 8px 0 0;padding:8px 14px;border:none;border-radius:10px;background:var(--primary,#5D5FEF);color:#fff;font-weight:700;cursor:pointer';b.onclick=()=>fn(b);ce.appendChild(b);};
+    mk('인증 메일 다시 받기',resendVerifyMail);
+    mk('인증했어요, 이어서 보기',()=>{ce.style.display='none';callDosa(maxTok,isFirst);});
+   }
    if(e.code==='quota'&&!isFirst)setChatLocked(true,e.expired?'이용 기간이 끝났어요':'상담 한도에 도달했어요');
    return;
   }
